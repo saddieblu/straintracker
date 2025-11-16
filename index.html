@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Digital Strain Clock (Eye-Tracker)</title>
+    <!-- Import p5.js library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.js"></script>
+    <!-- Import WebGazer.js -->
+    <script src="https://webgazer.cs.brown.edu/webgazer.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f4f4f5; /* zinc-100 */
+            color: #18181b; /* zinc-900 */
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            border-radius: 8px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+            cursor: default;
+        }
+        .header-text {
+            text-align: center;
+            margin-bottom: 2rem;
+        }
+        .header-text h1 {
+            font-size: 1.875rem; /* 3xl */
+            font-weight: 700;
+            margin: 0 0 0.5rem 0;
+            color: #18181b; 
+        }
+        .header-text p {
+            font-size: 1.125rem; /* lg */
+            color: #52525b; /* zinc-600 */
+            margin: 0;
+        }
+        #startBtn {
+            padding: 0.75rem 1.5rem;
+            font-size: 1rem;
+            font-weight: 600;
+            color: white;
+            background-color: #ef4444; /* red-500 */
+            border: none;
+            border-radius: 0.5rem;
+            cursor: pointer;
+            margin-bottom: 1rem;
+            transition: background-color 0.2s;
+        }
+        #startBtn:hover {
+            background-color: #dc2626; /* red-600 */
+        }
+        #lockBtn {
+            padding: 0.75rem 1.5rem;
+            font-size: 1rem;
+            font-weight: 600;
+            color: white;
+            background-color: #16a34a; /* green-600 */
+            border: none;
+            border-radius: 0.5rem;
+            cursor: pointer;
+            margin-bottom: 1rem;
+            transition: background-color 0.2s;
+        }
+        #lockBtn:hover {
+            background-color: #15803d; /* green-700 */
+        }
+        #stopBtn {
+            padding: 0.75rem 1.5rem;
+            font-size: 1rem;
+            font-weight: 600;
+            color: white;
+            background-color: #6b7280; /* gray-500 */
+            border: none;
+            border-radius: 0.5rem;
+            cursor: pointer;
+            margin-bottom: 1rem;
+            transition: background-color 0.2s;
+        }
+        #stopBtn:hover {
+            background-color: #4b5563; /* gray-600 */
+        }
+    </style>
+</head>
+<body>
+    <div class="header-text">
+        <h1>The Digital Strain</h1>
+        <p>This clock only runs when your eyes are on it.</p>
+        <p>A (simulated) meditation on screen time.</p>
+    </div>
+
+    <button id="startBtn">Start Eye-Tracker</button>
+    <button id="lockBtn">Lock Calibration</button>
+    <button id="stopBtn">Stop & See Report</button> <!-- NEW BUTTON -->
+    <div id="calibration-text" style="display: none; text-align: center; color: #52525b; margin-bottom: 1rem;">
+  
+    </div>
+    <!-- p5.js will attach the canvas here -->
+    
+    <script>
+        // --- State Variables ---
+        let totalEngagedTime = 0; // Total time in milliseconds
+        let totalUnengagedTime = 0; // NEW: Time spent *not* looking
+        let lastTimeUpdate = 0;
+        let isEngaged = false; // Is the user's GAZE on the canvas?
+        let isTracking = false;
+        let appIsRunning = false; // NEW: To control when draw() is active
+ 
+        // --- Visuals ---
+        let maxRadius = 0; // The strain's "size" is based on time
+        const canvasSize = 400;
+        let p5Canvas; // Variable to hold the p5.js canvas element
+ 
+        // --- Eye-Tracking ---
+        let gazeX = -100;
+        let gazeY = -100;
+        let gazeIsActive = false; // NEW: Tracks if gaze data is live
+        let startButton;
+        let lockButton; // New button
+        let stopButton; // NEW: Stop button
+ 
+        function setup() {
+            p5Canvas = createCanvas(canvasSize, canvasSize); // Assign canvas to variable
+            lastTimeUpdate = millis();
+            textAlign(CENTER, CENTER);
+            
+            // Hide p5 canvas until tracking starts
+            p5Canvas.style('display', 'none'); // Use the variable to style
+
+            startButton = select('#startBtn');
+            startButton.mousePressed(startTracking);
+
+            lockButton = select('#lockBtn');
+            lockButton.mousePressed(lockCalibration);
+            lockButton.hide(); // Hide until tracking starts
+            
+            stopButton = select('#stopBtn'); // NEW
+            stopButton.mousePressed(stopTracking); // NEW
+            stopButton.hide(); // NEW
+        }
+
+        function startTracking() {
+            startButton.html('Loading Eye-Tracker...');
+            startButton.attribute('disabled', true);
+            
+            // Start WebGazer
+            webgazer.setGazeListener((data, elapsedTime) => {
+                if (data == null) {
+                    gazeIsActive = false; // Eyes closed or lost!
+                    return;
+                }
+                // Get the gaze prediction
+                gazeIsActive = true; // We have live data
+                gazeX = data.x;
+                gazeY = data.y;
+            }).begin().then(() => {
+                isTracking = true;
+                startButton.hide(); // Hide button
+                lockButton.show(); // Show the lock button
+                select('#calibration-text').style('display', 'block'); // Show calibration text
+                // p5Canvas.style('display', 'block'); // <-- DO NOT show canvas yet
+                lastTimeUpdate = millis(); // Start timer
+                
+                // Show all debugging tools to help the user understand
+                webgazer.showPredictionPoints(true); // Show the default dots
+                webgazer.showVideo(false); // HIDE the webcam feed
+                webgazer.showFaceOverlay(false); // HIDE the face mesh
+
+            }).catch((err) => {
+                console.error(err);
+                startButton.html('Error: Please allow webcam access');
+            });
+        }
+
+        function lockCalibration() {
+            // FIX: The old, broken lines are removed.
+            // We are not trying to call a non-existent "lock" function.
+            // We are just hiding the calibration tools and showing the main app.
+            
+            // Hide calibration tools
+            webgazer.showPredictionPoints(false); // Hide the red dot
+            lockButton.hide();
+            select('#calibration-text').hide();
+            
+            // Show the app ("the next screen")
+            p5Canvas.style('display', 'block'); // <-- NOW we show the canvas
+            lastTimeUpdate = millis(); // Reset timer for the app itself
+            appIsRunning = true; // NEW: Start the app logic
+            stopButton.show(); // NEW: Show the stop button
+        }
+
+        // NEW FUNCTION to stop everything and show the report
+        function stopTracking() {
+            if (!appIsRunning) return; // Don't do anything if not running
+
+            appIsRunning = false; // Stop the draw loop logic
+            isTracking = false;
+            
+            try {
+                webgazer.pause(); // Stop the webcam feed
+                webgazer.end(); // Shut down the tracker
+            } catch (e) {
+                console.warn("WebGazer couldn't be shut down, but proceeding.", e);
+            }
+
+
+            // Hide the canvas and stop button
+            p5Canvas.hide();
+            stopButton.hide();
+            select('.header-text').hide(); // Hide the main header
+
+            // Create the report
+            let reportDiv = createDiv()
+                .parent(document.body)
+                .style('textAlign', 'center')
+                .style('color', '#18181b')
+                .style('padding', '2rem');
+            
+            createElement('h1', 'Time Report',).parent(reportDiv);
+            
+            let totalSeconds = (totalUnengagedTime / 1000).toFixed(1);
+            createElement('p', 'You did not look at the screen for:',).parent(reportDiv).style('font-size', '1.25rem');
+            createElement('h2', `${totalSeconds} seconds`,).parent(reportDiv).style('font-size', '2.5rem').style('color', '#ef4444');
+
+            let engagedSeconds = (totalEngagedTime / 1000).toFixed(1);
+            createElement('p', `(You were engaged for ${engagedSeconds} seconds.)`,).parent(reportDiv).style('font-size', '1rem').style('color', '#52525b');
+            
+            noLoop(); // Stop p5.js draw loop completely
+        }
+
+        function draw() {
+            // Only run the main draw loop logic if the app is "running"
+            if (!appIsRunning) {
+                return;
+            }
+
+            background(255); // Clean white canvas
+            
+            // Get canvas position (this might change if window is resized, though unlikely here)
+            // Ensure p5Canvas.elt is available before trying to getBoundingClientRect
+            if (!p5Canvas || !p5Canvas.elt) {
+                return; // Wait until canvas is fully initialized
+            }
+            let canvasRect = p5Canvas.elt.getBoundingClientRect();
+            let canvasX = canvasRect.left;
+            let canvasY = canvasRect.top;
+ 
+            // Calculate elapsed time since last frame
+            let currentTime = millis();
+            let elapsed = currentTime - lastTimeUpdate;
+            lastTimeUpdate = currentTime;
+
+            // Check if gaze is within the canvas boundaries
+            // We use the absolute gazeX/gDazeY and compare to absolute canvas bounds
+            let gazeIsOnCanvas = (gazeX > canvasX && gazeX < (canvasX + canvasSize) && gazeY > canvasY && gazeY < (canvasY + canvasSize));
+
+            // NEW LOGIC: Strain only grows if tracking is on, gaze is LIVE, and gaze is ON the canvas
+            if (isTracking && gazeIsActive && gazeIsOnCanvas) {
+                if (!isEngaged) {
+                    // Just started looking
+                    isEngaged = true;
+                    // lastTimeUpdate = millis(); // This is now handled above
+                }
+                
+                // Add to total time
+                totalEngagedTime += elapsed;
+
+                // The strain grows faster the longer you look
+                // We'll use the log to make it grow fast at first, then slower
+                maxRadius = Math.log(totalEngagedTime / 1000 + 1) * 50;
+
+            } else {
+                // Not looking, or eyes closed
+                isEngaged = false;
+                totalUnengagedTime += elapsed; // NEW: Add to unengaged time
+            }
+
+            // --- Draw the Visuals ---
+            // Draw the "strain"
+            if (maxRadius > 0) {
+                drawStrain(width / 2, height / 2, maxRadius);
+            }
+
+            // --- Draw Text Overlay ---
+            // A "burned in" timer
+            let totalSeconds = totalEngagedTime / 1000;
+            
+            // Draw the main text
+            fill(20, 20, 20, 150); // Dark, slightly transparent text
+            noStroke();
+            textSize(48);
+            text(totalSeconds.toFixed(1), width / 2, height / 2);
+            
+            // Draw the prompt
+            textSize(12);
+            fill(20, 20, 20, 100);
+            if (isEngaged) {
+                 text("You are looking. The strain is growing.", width / 2, height / 2 + 50);
+            } else {
+                 text("You looked away (or closed your eyes). The strain remains.", width / 2, height / 2 + 50);
+            }
+        }
+        
+        // This function draws the watercolor-like strain
+        function drawStrain(x, y, radius) {
+            noStroke(); // Changed from noFill()
+            // Use HSB (Hue, Saturation, Brightness) mode for easier color fades
+            colorMode(HSB, 360, 100, 100, 1);
+            
+            // Draw multiple, overlapping, "wobbly" circles
+            // The strain gets redder (hue 0) as it gets bigger
+            let hue = map(radius, 0, width / 2, 60, 0); // From yellow to red
+            
+            // Draw more filled circles for a denser, more opaque look
+            for (let r = radius; r > 0; r -= 2) { // Decreased step from 5 to 2
+                // Use a low alpha to make it Llike watercolor
+                // Add noise to make the edge wobbly
+                let wobble = map(noise(r * 0.1, millis() * 0.0001), 0, 1, 0.9, 1.1);
+                
+                // Use fill instead of stroke
+                fill(hue, 80, 90, 0.05); // Increased alpha from 0.02 and using fill
+                ellipse(x, y, r * 2 * wobble, r * 2 * wobble);
+            }
+            
+            // Reset color mode for the rest of the sketch
+            colorMode(RGB);
+        }
+    </script>
+</body>
+</html>
